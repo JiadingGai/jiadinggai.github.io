@@ -25,6 +25,11 @@ Use GitHub Pages with:
 - Downloadable RL notes: `assets/files/rl-notes/*.tex`. Keep mathematical
   corrections in sync with the paired jemdoc pages; the web pages retain
   the course attribution.
+- DeepSeek-V4.1-Flash SFT post: `blog/2026/deepseek-v4-1-flash-sft/index.html`.
+  Publish `dsv41_flash.html` from the separate `DeepSeek-V4.1-Flash-SFT`
+  authoring project verbatim at this URL. The
+  builder preserves standalone HTML posts and includes them in the sitemap
+  through `STANDALONE_PAGES`; update the Blog listing in `jemdoc/blog.jemdoc`.
 
 ## Equation numbering
 
@@ -52,7 +57,7 @@ successfully.
 
 The build generates page-specific descriptions and canonical HTTPS URLs, plus
 `WebSite`, `ProfilePage`, and `Person` structured data on the homepage and
-`sitemap.xml` for all ten content pages. `robots.txt` allows crawling and points
+`sitemap.xml` for all registered content pages. `robots.txt` allows crawling and points
 to the sitemap. The 404 page is excluded from the sitemap and marked `noindex`.
 Commit the rebuilt HTML and sitemap with source changes before publishing.
 

@@ -36,6 +36,11 @@ PAGES = [
     ("jemdoc/404.jemdoc", "404.html"),
 ]
 
+# Standalone HTML posts are committed verbatim and included in the sitemap.
+STANDALONE_PAGES = [
+    "blog/2026/deepseek-v4-1-flash-sft/index.html",
+]
+
 ACTIVE_LINK = {
     "index.html": "index.html",
     "publications/index.html": "../publications/index.html",
@@ -160,7 +165,7 @@ def postprocess_html(path: Path, output: str) -> None:
 
 def write_sitemap() -> None:
     urls = []
-    for _, output in PAGES:
+    for output in [output for _, output in PAGES] + STANDALONE_PAGES:
         if output == "404.html":
             continue
         urls.append(canonical_url(output))
