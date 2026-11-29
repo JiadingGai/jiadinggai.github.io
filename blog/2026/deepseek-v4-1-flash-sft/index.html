@@ -175,10 +175,35 @@ a{color:#165748;text-underline-offset:3px}a:focus-visible{outline:2px solid var(
 <table aria-labelledby="causal-encoder-blocks">
 <thead><tr><th scope="col">Attention behavior</th><th scope="col">Without Engram</th><th scope="col">With Engram</th></tr></thead>
 <tbody>
-<tr><th scope="row">Pure sliding window attention</th><td>Block 0</td><td>Block 1</td></tr>
+<tr><th scope="row">Pure sliding window attention</th><td>Block 0</td><td><a href="#block-1-engram">Block 1</a></td></tr>
 <tr><th scope="row">CSA2 · Full Mode</th><td>Blocks 2, 8</td><td>Block 14</td></tr>
 <tr><th scope="row">CSA2 · Reuse Mode</th><td>Blocks 3–7, 9–13, 15–19</td><td>None</td></tr>
 </tbody></table>
+</section>
+<section class="block-details" aria-labelledby="block-1-engram">
+<h2 id="block-1-engram">Block 1 · Engram</h2>
+<p><code>B</code> and <code>T</code> are batch size and sequence length (<code>b</code> and <code>s</code> above). <code>pre</code> is the incoming <code>pre_mix</code> from block 0. <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/inference/model.py#L892">Block.forward</a></p>
+<pre tabindex="0" role="region" aria-label="Block 1 forward pass and tensor shapes">From block 0       h [B,T,4,5120], pre [B,T,4]
+  │
+  ▼
+Engram  ◄───────── hash_ids [B,T,24]
+  │                h [B,T,4,5120]
+  ▼
+hc_pre(h, pre)     [B,T,5120]
+  ↓ attn_norm      [B,T,5120]  RMSNorm
+  ↓ attn           [B,T,5120]  128-token causal sliding window
+  ↓ hc_post        [B,T,4,5120]
+  │
+  ▼
+hc_pre(h, attn_pre) [B,T,5120]
+  ↓ ffn_norm       [B,T,5120]  RMSNorm
+  ↓ ffn            [B,T,5120]  MoE
+  ↓ hc_post        [B,T,4,5120]
+  │
+  ▼
+To block 2         h [B,T,4,5120], ffn_pre [B,T,4]</pre>
+<p>Engram hashes the 2-, 3-, and 4-grams ending at each text position, with eight hash heads per n-gram size. It retrieves 24 vectors of width 256 and projects the concatenated <code>[B,T,6144]</code> features into four keys and one shared value. Each stream’s hidden state and key determine its gate, which scales the shared value before addition. <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/inference/model.py#L304">Engram</a> · <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/config.json">Model config</a></p>
+<p class="note"><code>attn_pre</code> is computed by the attention sublayer for the FFN. <code>ffn_pre</code> is passed to block 2. Each <code>hc_post</code> combines its sublayer output with the incoming four residual streams. <a href="#stream-mixing">Single-Pass mHC</a></p>
 </section>
 <section class="block-details">
 <h2 id="decoder-blocks">Decoder blocks</h2>
