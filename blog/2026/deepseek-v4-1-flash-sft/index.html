@@ -30,6 +30,7 @@ aside{display:grid;gap:23px}h2{font-size:1.6rem;letter-spacing:-.03em;line-heigh
 .block-details th,.block-details td{padding:8px clamp(5px,1vw,14px);text-align:left;vertical-align:top;border-bottom:1px solid var(--rule)}
 .block-details thead{background:#e7f3ec}.block-details tbody th{font-weight:500}
 .block-details pre{overflow-x:auto;padding:14px;background:#f4f8fb;border:1px solid var(--rule);border-radius:6px;font: .85rem/1.55 var(--mono)}
+.block-details pre .code-comment{color:var(--green)}
 .sources{display:flex;gap:8px 20px;flex-wrap:wrap;align-items:baseline;margin-top:20px;padding-top:14px;border-top:1px solid var(--rule);font-size:.83rem}.sources strong{font-weight:650}
 a{color:#165748;text-underline-offset:3px}a:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
 @media(max-width:780px){.layout{grid-template-columns:1fr}main{max-width:700px}aside{grid-template-columns:1fr 1fr}aside section:last-child{grid-column:1/-1}}
@@ -116,7 +117,7 @@ a{color:#165748;text-underline-offset:3px}a:focus-visible{outline:2px solid var(
 <p>A 3840 × 2160 screenshot fills <strong>968 consecutive positions</strong> in the sequence with 943 <code>IMAGE</code> positions (23 rows × 41), 23 <code>IMAGE_NEW_LINE</code> positions, one <code>IMAGE_START</code>, and one <code>IMAGE_END</code>. <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/inference/image_processor.py#L91">Image sizing and layout</a></p>
 <p class="note">Each image expands in place, so text can appear before it, after it, or on both sides. <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/encoding/README.md#openai-style-messages">Prompt format</a></p></section>
 <section><h2>Cross-Layer KV and Index Reuse</h2>
-<p>Compressed Sparse Attention 2 (CSA2) has three modes. <strong>Full Mode</strong> computes main KV, indexer K, and Top-K indices. <strong>Reindex Mode</strong> reuses main KV and indexer K, then computes new Top-K indices. <strong>Reuse Mode</strong> reuses main KV and the latest Top-K indices. Each layer computes its own sliding window attention (SWA) KV. <a href="https://arxiv.org/html/2609.19969v1#S2.SS3.SSS1">Report §2.3.1</a></p>
+<p>Compressed Sparse Attention 2 (CSA2) has three modes. <strong><a href="#csa2-full-mode">Full Mode</a></strong> computes main KV, indexer K, and Top-K indices. <strong>Reindex Mode</strong> reuses main KV and indexer K, then computes new Top-K indices. <strong>Reuse Mode</strong> reuses main KV and the latest Top-K indices. Each layer computes its own sliding window attention (SWA) KV. <a href="https://arxiv.org/html/2609.19969v1#S2.SS3.SSS1">Report §2.3.1</a></p>
 <h3>Encoder <span>· 0–19</span></h3>
 <ol class="tiles" start="0" aria-label="Encoder attention mode by block">
 <li class="local" title="Block 0: Pure sliding window attention" aria-label="Block 0: Pure sliding window attention">0</li>
@@ -215,6 +216,164 @@ To block 2         h [B,T,4,5120], ffn_pre [B,T,4]</pre>
 <tr><th scope="row">CSA2 · Reindex Mode</th><td>24, 28, 32, 36</td><td>Computes fresh Top-K indices from block 20’s candidate pool.</td></tr>
 <tr><th scope="row">CSA2 · Reuse Mode</th><td>21–23, 25–27, 29–31, 33–35, 37–39</td><td>Reuses the Top-K indices from the preceding Full Mode or Reindex Mode block.</td></tr>
 </tbody></table>
+</section>
+<section class="block-details" aria-labelledby="csa2-full-mode">
+<h2 id="csa2-full-mode">CSA2 Full Mode</h2>
+<p>In full-sequence SFT, CSA2 runs over the prompt and reference answer together. Its causal attention computation is the same as prefill in DeepSeek’s released inference code (<code>start_pos = 0</code>) for the same sequence, weights, and numerical precision. The shapes below are before sharding. The equations show the attention math, with notes where the release rounds activations or writes inference caches. <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/inference/model.py#L706">Released attention forward</a></p>
+<p>Encoder blocks 2, 8, and 14 use Full Mode with two tokens per latent (<code>r = 2</code>). Decoder block 20 uses one token per latent (<code>r = 1</code>) and also builds the candidate pool in step (5). <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/inference/config.json#L27">Released layer configuration</a></p>
+<pre tabindex="0" role="region" aria-label="CSA2 Full Mode equations and tensor shapes">x                                           [B,T,5120]
+r ∈ {1,2}    M = ⌊T/r⌋    W = min(128,T)    K = min(512,M)
+
+(1) Build the main queries and the sliding-window KV.
+    <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/inference/model.py#L711">Main queries</a> · <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/inference/model.py#L645">Sliding-window KV</a>
+qr       = q_norm(wq_a(x))                                   [B,T,1280]
+<span class="code-comment"># wq_b projects 1280 → 32768. Reshape that result into 64 query heads of
+# width 512, then apply RoPE to the last 64 features per head.</span>
+q        = RoPEₜ(reshape(wq_b(qr), [B,T,64,512]))            [B,T,64,512]
+<span class="code-comment"># wkv projects 5120 → 512, followed by RMSNorm and RoPE on the last 64
+# features. The release applies FP8 quantize/dequantize to all 512
+# features, uses all T rows during prefill, and seeds the decode cache.</span>
+local_kv = RoPEₜ(kv_norm(wkv(x)))                            [B,T,512]
+
+(2) Produce one 512-element latent vector per group of r tokens.
+    <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/inference/model.py#L422">Compressor.forward</a>
+<span class="code-comment"># Group the tokens. M counts groups with exactly r consecutive tokens.
+# The axis u identifies a token within its group. With T = 5 and r = 2,
+# M = 2 and the groups are (0,1) and (2,3). The release saves the trailing
+# partial group's projected values and scores for decode. If M = 0,
+# there are no global rows to index or attend to in this prefill.</span>
+x_group  = reshape(x[:, :M·r, :], [B,M,r,5120])               [B,M,r,5120]
+<span class="code-comment"># Project each token. compressor.wkv maps each token's [5120] hidden state
+# to a [512] feature vector. A pair now has two such vectors.</span>
+values   = compressor.wkv(x_group)                           [B,M,r,512]
+<span class="code-comment"># Pool each feature. compressor.wgate produces two scores per feature for
+# a pair. Softmax across u converts them to two input-dependent weights α
+# that sum to 1. For values 2 and 10 with weights 0.75 and 0.25, the pooled
+# value is 0.75 × 2 + 0.25 × 10 = 4.</span>
+α        = softmax across u of compressor.wgate(x_group)     [B,M,2,512]  (r=2)
+α        = 1                                                 [B,M,1,512]  (r=1)
+<span class="code-comment"># With r = 2 and BF16 inputs, the projections and pooling run in FP32.
+# Cast pooled back to x.dtype before RMSNorm. With r = 1, the compressor
+# applies wkv and then norm directly.</span>
+pooled   = Σᵤ α[:,:,u,:] ⊙ values[:,:,u,:]                    [B,M,512]
+latent   = compressor.norm(pooled.to(x.dtype))               [B,M,512]
+
+(3) Build main KV and indexer K from the same latent.
+    <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/inference/model.py#L495">Indexer keys</a> · <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/inference/model.py#L681">Main KV</a>
+<span class="code-comment"># latent[:,j,:] selects group j across all B batch items. Its shape is
+# [B,512]. Both tensors use RoPE position j·r, the group's first token.
+# indexer.wk projects the latent before RoPE from 512 to 128 features.
+# The release finishes indexing before rotating the main latent in place.
+# After RoPE it applies FP4 quantize/dequantize before writing each cache.
+# Main KV uses 16-wide groups with E4M3 scales. Indexer K uses 32-wide
+# groups with E8M0 scales.</span>
+compress_kv[:,j,:] = RoPEⱼᵣ(latent[:,j,:])                    [B,512]
+index_k[:,j,:]     = RoPEⱼᵣ(indexer.k_norm(
+                       indexer.wk(latent[:,j,:])))           [B,128]
+compress_kv                                                 [B,M,512]
+index_k                                                     [B,M,128]
+
+(4) Select up to K main KV rows for each query.
+    <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/inference/model.py#L509">Indexer scoring</a> · <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/inference/model.py#L520">Causal mask and Top-K</a>
+<span class="code-comment"># Build the indexer query. Each token's qr [1280] becomes 32 indexer
+# query heads of width 128. The release applies FP4 quantize/dequantize
+# after RoPE, using the same format as indexer K. weights_proj(x) gives
+# one signed weight per head.</span>
+index_q = RoPEₜ(reshape(indexer.wq_b(qr), [B,T,32,128]))      [B,T,32,128]
+w       = indexer.weights_proj(x) / √(32·128)                 [B,T,32]
+
+<span class="code-comment"># Score each group. Each head takes a dot product with index_k [128].
+# ReLU zeros negative dot products. The weighted sum over the 32 heads
+# gives one score per token and group.</span>
+score[b,t,j] = Σₕ w[b,t,h] · max(0, index_q[b,t,h] · index_k[b,j])
+score                                                       [B,T,M]
+
+<span class="code-comment"># Apply the causal mask. Query t can select groups ending at or before t.
+# With r = 2 and t = 4, the eligible groups are (0,1) and (2,3). The group
+# (4,5) becomes eligible at t = 5.</span>
+n[t] = min(M, ⌊(t+1)/r⌋)                                    [T]
+score[b,t,j] = −∞                                           if j ≥ n[t]
+
+<span class="code-comment"># Select Top-K by score and sort the IDs by group position. Each query
+# has K slots, min(K,n[t]) valid IDs, and −1 in the unused slots.</span>
+J = sort(TopKIndices(score, K))                              [B,T,K]
+J[b,t,k] = −1                                               if J[b,t,k] ≥ n[t]
+<span class="code-comment"># J contains group IDs. For valid slots the implementation stores T + J,
+# which addresses the main KV rows after the T local rows in step (6).</span>
+
+(5) Build the decoder candidate pool (block_id = 20).
+    <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/inference/model.py#L525">Candidate pool call</a> · <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/inference/model.py#L537">select_candidate_blocks</a>
+<span class="code-comment"># Layer 20 is the first decoder layer. For batch item b and query t,
+# g indexes a candidate block of up to eight main KV rows j. C counts
+# these blocks. Each block takes the highest row score from step (4).</span>
+C = ⌈M/8⌉
+block_score[b,t,g] = max of score[b,t,j] for 8g ≤ j &lt; min(8g+8,M)
+block_score                                                 [B,T,C]
+
+<span class="code-comment"># Assign +∞ to the block containing the newest eligible row n[t]−1
+# so it enters the pool even when only some of its rows are visible.
+# Select up to 2,048 blocks, discarding any with score −∞. Expand the
+# selected blocks back to main KV rows and store a boolean mask.</span>
+block_score[b,t,⌊(n[t]−1)/8⌋] = +∞                           if n[t] &gt; 0
+top_blocks = TopKIndices(block_score, min(2048,C))           [B,T,min(2048,C)]
+keep[b,t,g] = (g is in top_blocks[b,t]) ∧ (block_score[b,t,g] &gt; −∞)
+candidate_mask[b,t,j] = keep[b,t,⌊j/8⌋]                     [B,T,M] bool
+<span class="code-comment"># The mask can include a future row in the newest block. Layers 24, 28,
+# 32, and 36 apply their causal mask as well as this candidate mask for
+# their own Top-K. Block 20 builds the pool from the causal scores before
+# choosing J for itself over all causally visible rows.</span>
+
+(6) Gather sliding-window and selected main KV rows.
+    <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/inference/model.py#L378">Window indices</a> · <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/inference/model.py#L714">KV concatenation</a> · <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/inference/kernel.py#L334">Tiled gather</a>
+<span class="code-comment"># The local window includes query t and up to 127 preceding positions.
+# J contains main KV group IDs. Adding T to a valid ID indexes the bank
+# after its T local rows. Use −1 for unused local or main slots.</span>
+window_idxs[b,t,:] = [max(0,t−W+1), …, t, −1, …, −1]          [B,T,W] overall
+main_idxs          = where(J ≥ 0, T+J, −1)                   [B,T,K]
+idxs               = concat(window_idxs, main_idxs)          [B,T,W+K]
+
+<span class="code-comment"># s indexes a slot among the W+K slots. z[b,t,s] is the [512] vector
+# gathered for that slot. The released kernel supplies a zero vector
+# for a −1 slot and masks its logit. It gathers z tile by tile.</span>
+kv       = concat(local_kv, compress_kv, axis=sequence)       [B,T+M,512]
+z[b,t,s] = kv[b,idxs[b,t,s]] if idxs[b,t,s] ≥ 0 else 0⃗       [B,T,W+K,512] logical
+
+(7) Compute sparse attention with the sink.
+    <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/inference/kernel.py#L340">Scaled dot products and online softmax</a> · <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/inference/kernel.py#L353">Value accumulation and sink</a>
+<span class="code-comment"># h indexes one of 64 main attention heads. Take the dot product of its
+# [512] query with the [512] key in slot s and divide by √512. All heads
+# read the same gathered KV rows. Mask unused slots with −∞.</span>
+logit[b,t,h,s] = q[b,t,h] · z[b,t,s] / √512
+logit[b,t,h,s] = −∞                                         if idxs[b,t,s] = −1
+logit                                                       [B,T,64,W+K]
+attn_sink                                                   [64]
+
+<span class="code-comment"># The softmax covers the local rows, selected main rows, and the sink.
+# attn_sink is one learned logit per head with a zero value vector.
+# p[b,t,h,s] is the scalar attention weight for slot s.</span>
+p[b,t,h,s] = exp(logit[b,t,h,s])
+             / (exp(attn_sink[h]) + Σᵢ exp(logit[b,t,h,i]))
+p                                                           [B,T,64,W+K]
+
+<span class="code-comment"># Sum over slots to get one [512] vector per query head. Each z used
+# as a key in the dot product also serves as its value in this sum.
+# The release computes this with a tiled online softmax and casts the
+# tile's exponentials to BF16 for the value multiply.</span>
+o[b,t,h] = Σₛ p[b,t,h,s] · z[b,t,s]                          [B,T,64,512] overall
+
+(8) Apply inverse RoPE and project the grouped output.
+    <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/inference/model.py#L721">Inverse RoPE and grouped output</a>
+<span class="code-comment"># Apply the inverse rotation at query position t to the last 64 features
+# of each head. Here g indexes one of eight output groups, each with
+# eight heads of width 512. That gives 4096 features per group. The
+# release applies FP8 quantize/dequantize to o_group before wo_a.</span>
+o_group = reshape(RoPEₜ⁻¹(o), [B,T,8,4096])                  [B,T,8,4096]
+<span class="code-comment"># Each group has its own [1024,4096] matrix from wo_a.weight.</span>
+wo_a_g  = reshape(wo_a.weight, [8,1024,4096])                  [8,1024,4096]
+y[b,t,g] = wo_a_g[g] · o_group[b,t,g]                         [B,T,8,1024] overall
+<span class="code-comment"># Flatten the group outputs to width 8192. wo_b projects to width 5120
+# for the attention output that goes into hc_post.</span>
+out      = wo_b(reshape(y, [B,T,8192]))                        [B,T,5120]</pre>
 </section>
 <section class="block-details">
 <h2 id="stream-mixing">Single-Pass mHC in encoder and decoder blocks</h2>
