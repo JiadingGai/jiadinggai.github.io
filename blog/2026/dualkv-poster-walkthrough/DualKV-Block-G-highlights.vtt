@@ -1,0 +1,61 @@
+WEBVTT
+
+00:00.091 --> 00:02.170
+DualKV stores the prompt once.
+
+00:02.534 --> 00:05.784
+Ulysses splits the packed sequence across devices.
+
+00:06.148 --> 00:07.761
+T counts the tokens after padding,
+
+00:08.148 --> 00:11.273
+S counts the devices, and H counts the query heads.
+
+00:11.625 --> 00:15.443
+Each device starts with T/S tokens and all H heads.
+
+00:15.795 --> 00:17.477
+An all-to-all exchanges head groups.
+
+00:17.841 --> 00:21.455
+Now each device has all T tokens for H/S heads.
+
+00:21.818 --> 00:24.920
+Each response attends to the shared prompt and its
+own prefix.
+
+00:25.284 --> 00:27.818
+The inverse exchange restores the original split.
+
+00:28.182 --> 00:29.477
+To score its first token,
+
+00:29.864 --> 00:32.534
+every response needs the prompt’s final hidden
+state.
+
+00:32.886 --> 00:37.102
+In Equation 7, only the rank that owns that vector
+contributes it.
+
+00:37.466 --> 00:39.057
+The others contribute zeros.
+
+00:39.398 --> 00:42.148
+A sum all-reduce gives every rank the vector.
+
+00:42.511 --> 00:46.318
+Each response can then score its sampled token from
+the same distribution.
+
+00:46.659 --> 00:52.727
+On Gemma-4-31B, DualKV supports both global and
+sliding-window attention.
+
+00:53.102 --> 00:58.580
+With eight-way Ulysses, we ran GRPO at 64K context
+with about 79 GB
+
+00:58.580 --> 00:59.841
+of peak memory per device.

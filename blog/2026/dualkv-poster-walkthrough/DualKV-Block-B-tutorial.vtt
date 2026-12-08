@@ -1,0 +1,52 @@
+WEBVTT
+
+00:00.088 --> 00:01.525
+If we pack the prompt once,
+
+00:01.712 --> 00:03.700
+then stick all the responses after it,
+
+00:04.162 --> 00:07.625
+a normal causal mask would let response 2 see response 1,
+
+00:08.000 --> 00:08.888
+which we can’t allow.
+
+00:09.288 --> 00:12.375
+So we split the work into two attention calls per layer.
+
+00:12.825 --> 00:16.775
+First, we run ordinary causal FlashAttention on the prompt,
+
+00:17.062 --> 00:18.100
+once for the whole group.
+
+00:18.512 --> 00:21.738
+Second, we batch all the response queries together.
+
+00:22.150 --> 00:23.700
+Take a token in response 2.
+
+00:24.100 --> 00:28.175
+That query reads the shared prompt keys and values from one buffer,
+
+00:28.562 --> 00:32.175
+and its own response keys and values up through that token from
+another.
+
+00:32.588 --> 00:38.175
+One softmax covers both, so it gets the same result it would with its
+own copy of the prompt.
+
+00:38.550 --> 00:41.650
+On the backward pass, both calls contribute to the prompt,
+
+00:42.075 --> 00:43.488
+and we add those gradients.
+
+00:43.875 --> 00:45.312
+Two calls share the prompt,
+
+00:45.550 --> 00:49.788
+preserve each response’s attention, and sum the prompt gradients in
+backward.

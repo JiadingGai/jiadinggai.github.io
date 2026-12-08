@@ -9,7 +9,7 @@ Selected research publications and public research artifacts.
 
 - *Optimizing CUDA like a Human: Micro-Profiling Tools as Expert Surrogates for LLM-Based GPU Kernel Optimization.* Jiading Gai, Shuai Zhang, Kaj Bostrom, Jin Huang, Vihang Patil, Haoyang Fang, Bernie Wang, Huzefa Rangwala, and George Karypis. arXiv preprint, 2026. [https://arxiv.org/abs/2606.26453 paper]
 
-- *DualKV: Shared-Prompt Flash Attention for Efficient RL Training with Large Rollouts and Long Contexts.* Jiading Gai, Shuai Zhang, Xiang Song, Bernie Wang, and George Karypis. NeurIPS 2026. [https://arxiv.org/abs/2605.15422 paper], [https://neurips.cc/virtual/2026/poster/148696 NeurIPS], and [https://github.com/amazon-science/dualkv-flash-attn-for-rl code]
+- *DualKV: Shared-Prompt Flash Attention for Efficient RL Training with Large Rollouts and Long Contexts.* Jiading Gai, Shuai Zhang, Xiang Song, Bernie Wang, and George Karypis. NeurIPS 2026. [https://arxiv.org/abs/2605.15422 paper], [https://neurips.cc/virtual/2026/poster/148696 NeurIPS], [https://github.com/amazon-science/dualkv-flash-attn-for-rl code], [../assets/files/DualKV-NeurIPS-2026-Atlanta.pdf Poster (PDF)], and [../blog/2026/dualkv-poster-walkthrough/index.html Video walkthrough]
 
 - *HetRL: Efficient Reinforcement Learning for LLMs in Heterogeneous Environments.* Yongjun He, Shuai Zhang, Jiading Gai, Xiyuan Zhang, Boran Han, Bernie Wang, Huzefa Rangwala, and George Karypis. Proceedings of Machine Learning and Systems, 2026. MLSys 2026 Oral. [https://arxiv.org/abs/2512.12476 paper] / [https://proceedings.mlsys.org/paper_files/paper/2026/hash/5321b1dabcd2be188d796c21b733e8c7-Abstract-Conference.html proceedings]
 

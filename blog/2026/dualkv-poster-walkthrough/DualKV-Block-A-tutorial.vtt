@@ -1,0 +1,50 @@
+WEBVTT
+
+00:00.088 --> 00:07.038
+In GRPO and DAPO, we start with one prompt and sample several
+responses.
+
+00:07.450 --> 00:08.812
+Say we sample 16.
+
+00:09.212 --> 00:13.800
+After rollout, we compute the old-policy log probabilities for those
+responses.
+
+00:14.200 --> 00:18.212
+Our GRPO setup also scores them under a reference policy.
+
+00:18.612 --> 00:20.075
+Then we update the policy.
+
+00:20.475 --> 00:27.600
+Standard training pairs each response with its own copy of the prompt,
+so we process the same prompt 16 times.
+
+00:27.975 --> 00:33.788
+In a decoder-only model, causal attention means the prompt can’t see
+any of the responses.
+
+00:34.200 --> 00:38.525
+All 16 copies have identical prompt hidden states at every layer.
+
+00:38.925 --> 00:42.738
+DualKV computes the prompt once in the forward pass.
+
+00:43.125 --> 00:49.312
+In the backward pass, we sum the gradient contributions from all 16
+responses to that shared prompt.
+
+00:49.725 --> 00:56.988
+To keep those responses together in one GPU microbatch, we skip batch
+rebalancing and turn off shuffling in VeRL.
+
+00:57.388 --> 01:08.675
+With a 256K-token prompt and 16 responses of 2K tokens each, we go
+from processing about 4.1 million token positions to 288 thousand.
+
+01:09.075 --> 01:12.712
+That’s a 14.3-fold reduction in tokens processed.
+
+01:13.112 --> 01:16.288
+Block F shows what that saves in training time and memory.

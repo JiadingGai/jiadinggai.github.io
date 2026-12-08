@@ -1,0 +1,88 @@
+WEBVTT
+
+00:00.100 --> 00:02.738
+How much do we save by processing the prompt once?
+
+00:03.150 --> 00:05.262
+Block E measures the attention kernel.
+
+00:05.662 --> 00:09.938
+Take the row with a 32K-token prompt and 28
+responses.
+
+00:10.375 --> 00:15.338
+Forward and backward together run about six times
+faster with DualKV on both
+
+00:15.350 --> 00:18.300
+FlashAttention-2 and FlashAttention-3.
+
+00:18.712 --> 00:26.112
+Peak allocated memory drops by 90% on FA2 and 78% on
+FA3.
+
+00:26.512 --> 00:29.075
+How much of that shows up in a full training step?
+
+00:29.475 --> 00:33.650
+In Block F, compare the first and last GRPO bars.
+
+00:34.050 --> 00:38.000
+The baseline uses four responses per GPU microbatch.
+
+00:38.400 --> 00:39.788
+DualKV fits eight.
+
+00:40.200 --> 00:43.400
+Rollout takes about 248 seconds either way.
+
+00:43.812 --> 00:48.800
+But old-policy scoring drops from 131 seconds to 63,
+
+00:49.212 --> 00:53.088
+and reference scoring drops from 129 to 63.
+
+00:53.488 --> 00:56.100
+The biggest time saving is the policy update.
+
+00:56.512 --> 01:00.400
+It goes from 520 seconds down to 247.
+
+01:00.825 --> 01:06.788
+Put those phases together, and the GRPO step goes
+from 1,028 seconds to
+
+01:06.788 --> 01:07.775
+621.
+
+01:08.188 --> 01:10.562
+That’s 1.66 times faster.
+
+01:10.950 --> 01:16.912
+DAPO skips reference scoring and gets a 1.82-fold
+step speedup against the same
+
+01:17.200 --> 01:19.750
+FA2 baseline configuration.
+
+01:20.150 --> 01:23.962
+On the two-node, 30-billion-parameter
+mixture-of-experts run,
+
+01:24.462 --> 01:28.550
+GRPO steps are 3.38 times faster.
+
+01:28.962 --> 01:33.212
+DualKV also fits with sequence parallelism turned
+off,
+
+01:33.688 --> 01:38.125
+while baseline FA2 needs four-way sequence
+parallelism.
+
+01:38.525 --> 01:42.012
+Sharing the prompt saves time in scoring and
+updates,
+
+01:42.400 --> 01:45.088
+and frees memory for larger microbatches.

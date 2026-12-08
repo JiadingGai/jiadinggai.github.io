@@ -1,0 +1,64 @@
+WEBVTT
+
+00:00.088 --> 00:04.238
+In FlashAttention-2, one thread block handles one tile of queries.
+
+00:04.638 --> 00:08.475
+It scans the eligible key and value tiles in reverse.
+
+00:08.912 --> 00:15.150
+For each query, it keeps a running maximum, a softmax denominator, and a weighted sum of values.
+
+00:15.538 --> 00:17.738
+DualKV uses two buffers.
+
+00:18.150 --> 00:20.962
+One holds the shared prompt keys and values.
+
+00:21.362 --> 00:24.650
+The other holds the keys and values for one response.
+
+00:25.062 --> 00:28.650
+The physical tile index tells us which buffer to read.
+
+00:29.062 --> 00:32.412
+The logical key position tells us which token we're looking at.
+
+00:32.812 --> 00:36.675
+Suppose the prompt has five tokens and a tile holds four keys.
+
+00:37.088 --> 00:41.462
+The last prompt tile contains one valid key and three padded slots.
+
+00:41.875 --> 00:46.412
+Counting from zero, the first response key is still at position five.
+
+00:46.825 --> 00:51.512
+Inside the forward loop, the load step selects the buffer and checks its bounds.
+
+00:51.925 --> 00:54.925
+The score is the scaled dot product of the query and the key.
+
+00:55.325 --> 01:01.025
+The mask excludes padded keys and any key whose logical position is later than the query.
+
+01:01.325 --> 01:06.125
+Carry means the first prompt tile starts with the state left by the last response tile.
+
+01:06.588 --> 01:10.325
+For each query, m is the largest score seen so far.
+
+01:10.712 --> 01:16.088
+ℓ is the sum of the max-shifted weights, and o is the weighted sum of the value vectors.
+
+01:16.488 --> 01:19.212
+Each prompt tile updates those same quantities.
+
+01:19.600 --> 01:26.038
+If the maximum increases, the kernel rescales the earlier sums before adding the new contributions.
+
+01:26.425 --> 01:30.062
+After both buffers, it divides o by ℓ once.
+
+01:30.475 --> 01:34.238
+The result includes both the shared prompt and the response prefix.

@@ -1,0 +1,154 @@
+WEBVTT
+
+00:00.100 --> 00:03.838
+Call 2 is where each response attends to the shared
+prompt and its
+
+00:03.962 --> 00:05.362
+own response prefix.
+
+00:05.762 --> 00:09.388
+In backward, we compute gradients for three sets of
+tensors:
+
+00:09.762 --> 00:13.750
+the response queries, the private response keys and
+values,
+
+00:13.988 --> 00:16.337
+and the shared prompt keys and values.
+
+00:16.750 --> 00:20.400
+The diagram shows why the shared gradients need
+special handling.
+
+00:20.800 --> 00:25.988
+Two CUDA thread blocks processing different
+responses can contribute to the same prompt
+
+00:25.988 --> 00:27.088
+gradient address.
+
+00:27.488 --> 00:31.162
+With ordinary stores, one contribution can overwrite
+the other.
+
+00:31.562 --> 00:34.838
+A BF16 atomic add fixes that race,
+
+00:35.100 --> 00:37.550
+but rounds the sum after every addition.
+
+00:37.938 --> 00:43.062
+DualKV accumulates in FP32 and casts once at the
+end.
+
+00:43.475 --> 00:44.900
+Here’s how that works in the kernel.
+
+00:45.300 --> 00:49.775
+Each thread block handles one KV tile for one
+response and one attention
+
+00:49.788 --> 00:50.075
+head.
+
+00:50.475 --> 00:54.025
+We select the shared prompt or private response KV
+buffer.
+
+00:54.412 --> 00:59.625
+We also find the tile’s first key position in the
+logical prompt-plus-response sequence.
+
+01:00.025 --> 01:04.062
+We zero two local FP32 accumulators,
+
+01:04.463 --> 01:07.388
+one for the key gradient and one for the value
+gradient.
+
+01:07.788 --> 01:11.800
+We loop over query tiles that can attend to this KV
+tile under
+
+01:11.812 --> 01:12.750
+the causal mask.
+
+01:13.200 --> 01:18.650
+For each query, we recompute scaled dot-product
+scores and set padded or future
+
+01:18.650 --> 01:20.925
+key positions to minus infinity.
+
+01:21.325 --> 01:26.112
+We recover each attention weight by subtracting the
+query’s log-sum-exp,
+
+01:26.525 --> 01:29.350
+saved during forward, and exponentiating.
+
+01:29.750 --> 01:32.800
+We accumulate key and value gradients locally.
+
+01:33.212 --> 01:38.512
+We atomically add this KV tile’s contribution to the
+query gradient because several
+
+01:38.512 --> 01:41.400
+KV tiles contribute to the same query.
+
+01:41.800 --> 01:43.238
+That finishes the query loop.
+
+01:43.650 --> 01:48.488
+The local accumulators now hold this response’s key
+and value gradients for the
+
+01:48.500 --> 01:49.212
+current tile.
+
+01:49.675 --> 01:50.975
+For a shared prompt tile,
+
+01:51.375 --> 01:56.300
+we atomically add those local sums into shared FP32
+buffers.
+
+01:56.688 --> 02:00.538
+This is where we resolve the race in the diagram and
+avoid repeated
+
+02:00.800 --> 02:02.575
+BF16 rounding.
+
+02:03.025 --> 02:04.388
+For a private response tile,
+
+02:04.638 --> 02:06.250
+this block owns the output,
+
+02:06.638 --> 02:09.238
+so it casts and stores the gradients directly.
+
+02:09.650 --> 02:14.325
+Once all blocks finish, a separate CUDA kernel casts
+the shared prompt gradients
+
+02:14.550 --> 02:17.238
+to FP16 or BF16.
+
+02:17.638 --> 02:22.400
+Autograd then adds the prompt KV gradients from
+Calls 1 and 2,
+
+02:22.875 --> 02:24.350
+as shown in Equation 6.
+
+02:24.762 --> 02:27.450
+So private KV gradients are stored directly,
+
+02:27.975 --> 02:33.912
+while shared prompt gradients are summed atomically
+in FP32 and cast just once.

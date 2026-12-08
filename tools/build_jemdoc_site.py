@@ -28,6 +28,7 @@ PAGES = [
     ("jemdoc/projects.jemdoc", "projects/index.html"),
     ("jemdoc/patents.jemdoc", "patents/index.html"),
     ("jemdoc/blog.jemdoc", "blog/index.html"),
+    ("jemdoc/dualkv-poster-walkthrough.jemdoc", "blog/2026/dualkv-poster-walkthrough/index.html"),
     ("jemdoc/bpftrace-uprobe-stack.jemdoc", "blog/2026/bpftrace-uprobe-stack/index.html"),
     ("jemdoc/mytransformers.jemdoc", "blog/2026/mytransformers/index.html"),
     ("jemdoc/drl-lecture-1-policy-gradient.jemdoc", "blog/2026/drl-lecture-1-policy-gradient/index.html"),
@@ -47,6 +48,7 @@ ACTIVE_LINK = {
     "projects/index.html": "../projects/index.html",
     "patents/index.html": "../patents/index.html",
     "blog/index.html": "../blog/index.html",
+    "blog/2026/dualkv-poster-walkthrough/index.html": "../../../blog/index.html",
     "blog/2026/bpftrace-uprobe-stack/index.html": "../../../blog/index.html",
     "blog/2026/mytransformers/index.html": "../../../blog/index.html",
     "blog/2026/drl-lecture-1-policy-gradient/index.html": "../../../blog/index.html",
@@ -73,6 +75,10 @@ PAGE_DESCRIPTIONS = {
     "blog/index.html": (
         "Technical articles and personal study notes by Jiading Gai on reinforcement learning, GPU systems, "
         "native function tracing, and Transformer machine translation."
+    ),
+    "blog/2026/dualkv-poster-walkthrough/index.html": (
+        "Jiading Gai walks through the DualKV NeurIPS 2026 poster in six captioned clips "
+        "with transcripts, covering shared-prompt attention, CUDA kernels, and RL training results."
     ),
     "blog/2026/bpftrace-uprobe-stack/index.html": (
         "Confirm native function calls with bpftrace uprobes, process filtering, "
