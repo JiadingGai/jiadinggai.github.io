@@ -51,7 +51,7 @@ window.MathJax = {
 <section class="dualkv-clip" id="a" data-captions="DualKV-Block-A-tutorial.vtt" data-poster="DualKV-Block-A-tutorial.jpg">
 <h2 id="a-title">Block A · Why share the prompt?</h2>
 <p class="dualkv-media"><a href="DualKV-Block-A-tutorial.mp4" class="dualkv-mp4">Open MP4</a></p>
-<details class="dualkv-transcript" open><summary>Transcript</summary>
+<details class="dualkv-transcript"><summary>Transcript</summary>
 <p>In GRPO and DAPO, we start with one prompt and sample several responses. Say we sample 16. After rollout, we compute the old-policy log probabilities for those responses. Our GRPO setup also scores them under a reference policy. Then we update the policy.</p>
 <p>Standard training pairs each response with its own copy of the prompt, so we process the same prompt 16 times. In a decoder-only model, causal attention means the prompt can’t see any of the responses. All 16 copies have identical prompt hidden states at every layer.</p>
 <p>DualKV computes the prompt once in the forward pass. In the backward pass, we sum the gradient contributions from all 16 responses to that shared prompt. To keep those responses together in one GPU microbatch, we skip batch rebalancing and turn off shuffling in VeRL.</p>
@@ -61,7 +61,7 @@ window.MathJax = {
 <section class="dualkv-clip" id="b" data-captions="DualKV-Block-B-tutorial.vtt" data-poster="DualKV-Block-B-tutorial.jpg">
 <h2 id="b-title">Block B · Two attention calls per layer</h2>
 <p class="dualkv-media"><a href="DualKV-Block-B-tutorial.mp4" class="dualkv-mp4">Open MP4</a></p>
-<details class="dualkv-transcript" open><summary>Transcript</summary>
+<details class="dualkv-transcript"><summary>Transcript</summary>
 <p>If we pack the prompt once, then stick all the responses after it, a normal causal mask would let response 2 see response 1, which we can’t allow. So we split the work into two attention calls per layer. First, we run ordinary causal FlashAttention on the prompt, once for the whole group.</p>
 <p>Second, we batch all the response queries together. Take a token in response 2. That query reads the shared prompt keys and values from one buffer, and its own response keys and values up through that token from another. One softmax covers both, so it gets the same result it would with its own copy of the prompt.</p>
 <p>On the backward pass, both calls contribute to the prompt, and we add those gradients. Two calls share the prompt, preserve each response’s attention, and sum the prompt gradients in backward.</p>
@@ -70,7 +70,7 @@ window.MathJax = {
 <section class="dualkv-clip" id="c" data-captions="DualKV-Block-C-carry-tutorial.vtt" data-poster="DualKV-Block-C-carry-tutorial.jpg">
 <h2 id="c-title">Block C · Forward pass across two KV buffers</h2>
 <p class="dualkv-media"><a href="DualKV-Block-C-carry-tutorial.mp4" class="dualkv-mp4">Open MP4</a></p>
-<details class="dualkv-transcript" open><summary>Transcript</summary>
+<details class="dualkv-transcript"><summary>Transcript</summary>
 <p>In FlashAttention-2, one thread block handles one tile of queries. It scans the eligible key and value tiles in reverse. For each query, it keeps a running maximum, a softmax denominator, and a weighted sum of values. DualKV uses two buffers.</p>
 <p>One holds the shared prompt keys and values. The other holds the keys and values for one response. The physical tile index tells us which buffer to read. The logical key position tells us which token we&#x27;re looking at. Suppose the prompt has five tokens and a tile holds four keys.</p>
 <p>The last prompt tile contains one valid key and three padded slots. Counting from zero, the first response key is still at position five. Inside the forward loop, the load step selects the buffer and checks its bounds. The score is the scaled dot product of the query and the key.</p>
@@ -82,7 +82,7 @@ window.MathJax = {
 <section class="dualkv-clip" id="d" data-captions="DualKV-Block-D-tutorial.vtt" data-poster="DualKV-Block-D-tutorial.jpg">
 <h2 id="d-title">Block D · Backward pass and shared prompt gradients</h2>
 <p class="dualkv-media"><a href="DualKV-Block-D-tutorial.mp4" class="dualkv-mp4">Open MP4</a></p>
-<details class="dualkv-transcript" open><summary>Transcript</summary>
+<details class="dualkv-transcript"><summary>Transcript</summary>
 <p>Call 2 is where each response attends to the shared prompt and its own response prefix. In backward, we compute gradients for three sets of tensors: the response queries, the private response keys and values, and the shared prompt keys and values.</p>
 <p>The diagram shows why the shared gradients need special handling. Two CUDA thread blocks processing different responses can contribute to the same prompt gradient address. With ordinary stores, one contribution can overwrite the other. A BF16 atomic add fixes that race, but rounds the sum after every addition.</p>
 <p>DualKV accumulates in FP32 and casts once at the end. Here’s how that works in the kernel. Each thread block handles one KV tile for one response and one attention head. We select the shared prompt or private response KV buffer.</p>
@@ -96,7 +96,7 @@ window.MathJax = {
 <section class="dualkv-clip" id="e-f" data-captions="DualKV-Blocks-E-F-tutorial.vtt" data-poster="DualKV-Blocks-E-F-tutorial.jpg">
 <h2 id="e-f-title">Blocks E–F · Kernel benchmarks and RL training results</h2>
 <p class="dualkv-media"><a href="DualKV-Blocks-E-F-tutorial.mp4" class="dualkv-mp4">Open MP4</a></p>
-<details class="dualkv-transcript" open><summary>Transcript</summary>
+<details class="dualkv-transcript"><summary>Transcript</summary>
 <p>How much do we save by processing the prompt once? Block E measures the attention kernel. Take the row with a 32K-token prompt and 28 responses. Forward and backward together run about six times faster with DualKV on both FlashAttention-2 and FlashAttention-3.</p>
 <p>Peak allocated memory drops by 90% on FA2 and 78% on FA3. How much of that shows up in a full training step? In Block F, compare the first and last GRPO bars. The baseline uses four responses per GPU microbatch.</p>
 <p>DualKV fits eight. Rollout takes about 248 seconds either way. But old-policy scoring drops from 131 seconds to 63, and reference scoring drops from 129 to 63. The biggest time saving is the policy update. It goes from 520 seconds down to 247.</p>
@@ -107,7 +107,7 @@ window.MathJax = {
 <section class="dualkv-clip" id="g" data-captions="DualKV-Block-G-highlights.vtt" data-poster="DualKV-Block-G-highlights.jpg">
 <h2 id="g-title">Block G · DualKV with Ulysses sequence parallelism</h2>
 <p class="dualkv-media"><a href="DualKV-Block-G-highlights.mp4" class="dualkv-mp4">Open MP4</a></p>
-<details class="dualkv-transcript" open><summary>Transcript</summary>
+<details class="dualkv-transcript"><summary>Transcript</summary>
 <p>DualKV stores the prompt once. Ulysses splits the packed sequence across devices. T counts the tokens after padding, S counts the devices, and H counts the query heads. Each device starts with T/S tokens and all H heads. An all-to-all exchanges head groups.</p>
 <p>Now each device has all T tokens for H/S heads. Each response attends to the shared prompt and its own prefix. The inverse exchange restores the original split. To score its first token, every response needs the prompt’s final hidden state.</p>
 <p>In Equation 7, only the rank that owns that vector contributes it. The others contribute zeros. A sum all-reduce gives every rank the vector. Each response can then score its sampled token from the same distribution. On Gemma-4-31B, DualKV supports both global and sliding-window attention.</p>
