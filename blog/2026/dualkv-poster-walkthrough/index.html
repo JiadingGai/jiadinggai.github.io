@@ -71,6 +71,7 @@ window.MathJax = {
 <section class="dualkv-clip" id="c" data-captions="DualKV-Block-C-carry-tutorial.vtt" data-poster="DualKV-Block-C-carry-tutorial.jpg">
 <h2 id="c-title">Block C · Forward pass across two KV buffers</h2>
 <p class="dualkv-media"><a href="DualKV-Block-C-carry-tutorial.mp4" class="dualkv-mp4">Open MP4</a></p>
+<p class="dualkv-media"><a href="../fa2-two-tile-forward-backward/index.html">Two-tile FlashAttention-2 and DualKV derivation</a></p>
 <details class="dualkv-transcript"><summary>Transcript</summary>
 <p>In FlashAttention-2, one thread block handles one tile of queries. It scans the eligible key and value tiles in reverse. For each query, it keeps a running maximum, a softmax denominator, and a weighted sum of values. DualKV uses two buffers.</p>
 <p>One holds the shared prompt keys and values. The other holds the keys and values for one response. The physical tile index tells us which buffer to read. The logical key position tells us which token we&#x27;re looking at. Suppose the prompt has five tokens and a tile holds four keys.</p>
@@ -83,6 +84,7 @@ window.MathJax = {
 <section class="dualkv-clip" id="d" data-captions="DualKV-Block-D-tutorial.vtt" data-poster="DualKV-Block-D-tutorial.jpg">
 <h2 id="d-title">Block D · Backward pass and shared prompt gradients</h2>
 <p class="dualkv-media"><a href="DualKV-Block-D-tutorial.mp4" class="dualkv-mp4">Open MP4</a></p>
+<p class="dualkv-media"><a href="../fa2-two-tile-forward-backward/index.html">Two-tile FlashAttention-2 and DualKV derivation</a></p>
 <details class="dualkv-transcript"><summary>Transcript</summary>
 <p>Call 2 is where each response attends to the shared prompt and its own response prefix. In backward, we compute gradients for three sets of tensors: the response queries, the private response keys and values, and the shared prompt keys and values.</p>
 <p>The diagram shows why the shared gradients need special handling. Two CUDA thread blocks processing different responses can contribute to the same prompt gradient address. With ordinary stores, one contribution can overwrite the other. A BF16 atomic add fixes that race, but rounds the sum after every addition.</p>

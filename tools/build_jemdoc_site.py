@@ -41,6 +41,7 @@ PAGES = [
 STANDALONE_PAGES = [
     "blog/2026/deepseek-v4-1-flash-sft/index.html",
     "blog/2026/one-grpo-iteration/index.html",
+    "blog/2026/fa2-two-tile-forward-backward/index.html",
 ]
 
 ACTIVE_LINK = {
