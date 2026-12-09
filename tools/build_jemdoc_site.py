@@ -40,6 +40,7 @@ PAGES = [
 # Standalone HTML posts are committed verbatim and included in the sitemap.
 STANDALONE_PAGES = [
     "blog/2026/deepseek-v4-1-flash-sft/index.html",
+    "blog/2026/one-grpo-iteration/index.html",
 ]
 
 ACTIVE_LINK = {

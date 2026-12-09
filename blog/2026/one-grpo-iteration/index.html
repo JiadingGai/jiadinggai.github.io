@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="A worked Group Relative Policy Optimization (GRPO) iteration with Qwen3-8B on LongReason, including two optimizer steps and a comparison with the DAPO run.">
+<link rel="canonical" href="https://jiadinggai.github.io/blog/2026/one-grpo-iteration/index.html">
+<title>One GRPO iteration · Qwen3-8B on LongReason</title>
+<style>
+  :root { color-scheme: light; --ink: #172a36; --muted: #465b68; --teal: #006883; --line: #c5d4d9; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f1f4f4; color: var(--ink); font: 16px/1.44 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  main { max-width: 960px; margin: 24px auto; padding: 32px 40px; background: white; }
+  h1, h2, h3, p { margin: 0; }
+  h1, h2 { font-family: "Source Serif 4", Georgia, serif; font-weight: 500; line-height: 1.14; }
+  h1 { font-size: 44px; letter-spacing: -.035em; }
+  h2 { font-size: 25px; letter-spacing: -.018em; margin-bottom: 8px; }
+  h3 { font-size: 15px; margin-bottom: 4px; }
+  header { padding-bottom: 15px; border-bottom: 2px solid var(--ink); }
+  header p { margin-top: 5px; color: var(--muted); }
+  .steps { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; }
+  .steps > section { padding: 16px 0; border-bottom: 1px solid var(--line); }
+  .n { color: var(--teal); margin-right: .22em; }
+  p + p { margin-top: 6px; }
+  var, .math { font-family: "STIX Two Text", "Times New Roman", serif; }
+  .math { font-size: 1.18em; line-height: 1.45; margin: 7px 0; }
+  math { font-size: 1.18em; }
+  sub, sup { line-height: 0; }
+  .beat { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; margin: 16px 0; padding: 12px 16px; border-left: 3px solid var(--teal); background: #eff6f7; }
+  .beat h3 { color: var(--teal); }
+  .loss { padding-top: 3px; }
+  .objective { margin: 9px 0 11px; text-align: center; padding: 8px 0; border-block: 1px solid var(--line); }
+  .objective math { font-size: 1.43em; }
+  .terms { display: grid; grid-template-columns: 1.03fr .97fr; gap: 24px; }
+  .terms h3 { margin: 0; }
+  .terms .math { margin: 3px 0 5px; }
+  .end { margin-top: 10px; color: var(--muted); font-size: .93em; }
+  .dapo { margin-top: 13px; padding-top: 9px; border-top: 1px solid var(--line); font-size: .94em; }
+  a { color: var(--teal); }
+  footer { margin-top: 18px; font-size: .94em; }
+  @media screen and (max-width: 740px) {
+    main { margin: 0; padding: 24px 18px; }
+    .steps, .terms, .beat { grid-template-columns: minmax(0,1fr); }
+    .beat, .terms { gap: 12px; }
+    h1 { font-size: 37px; }
+  }
+  @page { size: letter; margin: .50in .55in; }
+  @media print {
+    footer { display: none; }
+    body { background: white; font-size: 10pt; line-height: 1.34; }
+    main { max-width: none; margin: 0; padding: 0; }
+    h1 { font-size: 29pt; } h2 { font-size: 17pt; margin-bottom: 5pt; } h3 { font-size: 10pt; }
+    header { padding-bottom: 9pt; } .steps { gap: 0 18pt; }
+    .steps > section { padding: 10pt 0; } .beat { margin: 10pt 0; padding: 8pt 10pt; }
+    .beat, .terms { gap: 16pt; } .math { margin: 4pt 0; }
+    .objective { margin: 6pt 0; padding: 5pt 0; }
+    .beat, section { break-inside: avoid; } .end { margin-top: 6pt; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>One GRPO iteration</h1>
+    <p>Group Relative Policy Optimization · Qwen3-8B on LongReason · 8 H100s</p>
+  </header>
+  <div class="steps">
+    <section>
+      <h2><span class="n">1.</span> Sample responses</h2>
+      <p>For each prompt <var>x<sub>b</sub></var>, the rollout policy samples 32 responses. With 128 prompts, that gives 4,096 responses.</p>
+      <div class="math"><var>y<sub>j</sub></var> ∼ π<sub>old</sub>(· | <var>c<sub>j</sub></var>), &ensp; <var>c<sub>j</sub></var> = (<var>x<sub>b</sub></var>, <var>y<sub>b,i,&lt;t</sub></var>)</div>
+      <p><var>j</var> = (<var>b</var>, <var>i</var>, <var>t</var>) identifies prompt, response and token position. The prefix <var>c<sub>j</sub></var> contains the prompt and all earlier tokens of response <var>i</var>.</p>
+    </section>
+    <section>
+      <h2><span class="n">2.</span> Score the sampled tokens</h2>
+      <p>For each token <var>y<sub>j</sub></var>, save one old-policy log probability and one reference-policy log probability.</p>
+      <div class="math"><math aria-label="ell j superscript p equals the natural log of policy p's probability of token y j given prefix c j"><msubsup><mi>ℓ</mi><mi>j</mi><mi>p</mi></msubsup><mo>=</mo><mi>log</mi><msub><mi>π</mi><mi>p</mi></msub><mo>(</mo><msub><mi>y</mi><mi>j</mi></msub><mo>|</mo><msub><mi>c</mi><mi>j</mi></msub><mo>)</mo></math></div>
+      <p><var>p</var> identifies the policy. <b>Old</b> generated this batch. <b>Ref</b> stays frozen throughout training. The <b>current actor</b>, with weights <var>θ</var>, scores the same tokens during each update.</p>
+    </section>
+    <section>
+      <h2><span class="n">3.</span> Standardize rewards per prompt</h2>
+      <p>Give response <var>i</var> one reward <var>u<sub>b,i</sub></var>. Compute the mean <var>μ<sub>b</sub></var> and sample standard deviation <var>σ<sub>b</sub></var> of the 32 rewards for that prompt.</p>
+      <div class="math"><math aria-label="A j equals A b i equals reward minus group mean divided by sample standard deviation plus ten to the minus six"><msub><mi>A</mi><mi>j</mi></msub><mo>=</mo><msub><mi>A</mi><mrow><mi>b</mi><mo>,</mo><mi>i</mi></mrow></msub><mo>=</mo><mfrac><mrow><msub><mi>u</mi><mrow><mi>b</mi><mo>,</mo><mi>i</mi></mrow></msub><mo>−</mo><msub><mi>μ</mi><mi>b</mi></msub></mrow><mrow><msub><mi>σ</mi><mi>b</mi></msub><mo>+</mo><msup><mn>10</mn><mrow><mo>−</mo><mn>6</mn></mrow></msup></mrow></mfrac></math></div>
+      <p>Every sampled token in a response inherits its advantage <var>A<sub>b,i</sub></var>. If all rewards tie, every advantage is zero.</p>
+    </section>
+    <section>
+      <h2><span class="n">4.</span> Compute the importance ratio</h2>
+      <p>Both policies score the same token given the same prefix. Divide its current probability by its rollout probability.</p>
+      <div class="math"><math aria-label="rho j equals current probability over old probability, or exp of current log probability minus old log probability"><msub><mi>ρ</mi><mi>j</mi></msub><mo>=</mo><mfrac><mrow><msub><mi>π</mi><mi>θ</mi></msub><mo>(</mo><msub><mi>y</mi><mi>j</mi></msub><mo>|</mo><msub><mi>c</mi><mi>j</mi></msub><mo>)</mo></mrow><mrow><msub><mi>π</mi><mtext>old</mtext></msub><mo>(</mo><msub><mi>y</mi><mi>j</mi></msub><mo>|</mo><msub><mi>c</mi><mi>j</mi></msub><mo>)</mo></mrow></mfrac><mo>=</mo><mi>exp</mi><mo>(</mo><msubsup><mi>ℓ</mi><mi>j</mi><mi>θ</mi></msubsup><mo>−</mo><msubsup><mi>ℓ</mi><mi>j</mi><mtext>old</mtext></msubsup><mo>)</mo></math></div>
+      <p>Keep the old log probabilities fixed for both optimizer steps. Each step uses a different minibatch of 2,048 responses from the same rollout.</p>
+    </section>
+  </div>
+  <aside class="beat" aria-label="Why the first and second updates differ">
+    <div><h3>First update · ρ = 1</h3><p>The actor still has the rollout weights. The ratio is one at those weights. Its numerator still has a gradient, so the optimizer can update the actor.</p></div>
+    <div><h3>Second update · ρ can differ from 1</h3><p>The actor has changed; the data still came from the old policy. If a token’s probability rises from 0.20 to 0.25, its weight is 0.25 / 0.20 = <b>1.25</b>.</p></div>
+  </aside>
+  <section class="loss">
+    <h2><span class="n">5.</span> Minimize the loss</h2>
+    <p>Average over the valid response tokens <var>𝒱</var> in the minibatch. Skip prompt tokens and padding.</p>
+    <div class="objective"><math display="block" aria-label="Loss equals one over the number of valid tokens times the sum over those tokens of minus S j plus 0.001 K j"><mi>ℒ</mi><mo>(</mo><mi>θ</mi><mo>)</mo><mo>=</mo><mfrac><mn>1</mn><mrow><mo>|</mo><mi>𝒱</mi><mo>|</mo></mrow></mfrac><munder><mo>∑</mo><mrow><mi>j</mi><mo>∈</mo><mi>𝒱</mi></mrow></munder><mrow><mo>[</mo><mo>−</mo><msub><mi>S</mi><mi>j</mi></msub><mo>+</mo><mn>0.001</mn><msub><mi>K</mi><mi>j</mi></msub><mo>]</mo></mrow></math></div>
+    <div class="terms">
+      <div>
+        <h3>Clipped policy term <var>S<sub>j</sub></var></h3>
+        <div class="math"><var>A<sub>j</sub></var> ≥ 0: &ensp;<var>S<sub>j</sub></var> = <var>A<sub>j</sub></var> min(<var>ρ<sub>j</sub></var>, 1.2)<br>
+        <var>A<sub>j</sub></var> &lt; 0: &ensp;<var>S<sub>j</sub></var> = <var>A<sub>j</sub></var> clip(<var>ρ<sub>j</sub></var>, 0.8, 3)</div>
+        <p>Clipping caps the gain from raising or lowering a token’s probability. For negative advantages, VeRL also caps the ratio at 3 to limit the penalty.</p>
+      </div>
+      <div>
+        <h3>Sampled KL penalty <var>K<sub>j</sub></var></h3>
+        <div class="math"><math aria-label="d j is the reference log probability minus the current log probability"><msub><mi>d</mi><mi>j</mi></msub><mo>=</mo><msubsup><mi>ℓ</mi><mi>j</mi><mtext>ref</mtext></msubsup><mo>−</mo><msubsup><mi>ℓ</mi><mi>j</mi><mi>θ</mi></msubsup></math><br>
+        <var>K<sub>j</sub></var> = min(10, exp(<var>d<sub>j</sub></var>) − 1 − <var>d<sub>j</sub></var>)</div>
+        <p>The Kullback–Leibler (KL) penalty discourages the current actor from drifting away from the frozen reference. Its weight is 0.001.</p>
+      </div>
+    </div>
+    <p class="end">VeRL clamps both log differences to [−20, 20] before use. Each device backpropagates four responses at a time. Take one optimizer step per minibatch. After both steps, sample a fresh rollout.</p>
+  </section>
+  <aside class="dapo" aria-label="DAPO comparison">
+    <h3>What changes in the DAPO run?</h3>
+    <p>Same group advantages, token ratios and token averaging. In the loss above, raise the positive-advantage cap from 1.20 to <b>1.28</b> and the negative-advantage cap from 3 to <b>10</b>. The lower clip stays at 0.80. The KL weight is zero, so we skip computing the sampled tokens’ log probabilities under the frozen reference model. This benchmark disables DAPO’s dynamic group filtering. <a href="https://arxiv.org/abs/2503.14476">DAPO paper</a></p>
+  </aside>
+  <footer><a href="../dualkv-poster-walkthrough/index.html#a">Back to the video walkthrough</a></footer>
+</main>
+</body>
+</html>

@@ -51,6 +51,7 @@ window.MathJax = {
 <section class="dualkv-clip" id="a" data-captions="DualKV-Block-A-tutorial.vtt" data-poster="DualKV-Block-A-tutorial.jpg">
 <h2 id="a-title">Block A · Why share the prompt?</h2>
 <p class="dualkv-media"><a href="DualKV-Block-A-tutorial.mp4" class="dualkv-mp4">Open MP4</a></p>
+<p class="dualkv-media"><a href="../one-grpo-iteration/index.html">GRPO refresher: one rollout, two policy updates</a></p>
 <details class="dualkv-transcript"><summary>Transcript</summary>
 <p>In GRPO and DAPO, we start with one prompt and sample several responses. Say we sample 16. After rollout, we compute the old-policy log probabilities for those responses. Our GRPO setup also scores them under a reference policy. Then we update the policy.</p>
 <p>Standard training pairs each response with its own copy of the prompt, so we process the same prompt 16 times. In a decoder-only model, causal attention means the prompt can’t see any of the responses. All 16 copies have identical prompt hidden states at every layer.</p>
